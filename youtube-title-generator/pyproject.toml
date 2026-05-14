@@ -1,0 +1,14 @@
+[project]
+name = "youtube-title-generator"
+version = "0.1.0"
+description = "YouTube metadata generator for psychology channels powered by DeepSeek"
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=1.75.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "python-dotenv>=1.0.0",
+]
+
+[tool.uv]
+dev-dependencies = []

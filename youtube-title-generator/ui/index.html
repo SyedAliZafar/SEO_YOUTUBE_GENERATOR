@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube Metadata Generator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --border: #2a2d3e;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --success: #22c55e;
+    --warning: #f59e0b;
+    --error: #ef4444;
+    --mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    padding: 1rem 2rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+  }
+
+  header h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: -0.02em; }
+  header h1 span { color: var(--accent); }
+
+  #channel-name {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    background: var(--border);
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    background: var(--surface);
+  }
+
+  .tab {
+    padding: 0.75rem 1.25rem;
+    cursor: pointer;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+    user-select: none;
+  }
+
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .panel { display: none; flex: 1; }
+  .panel.active { display: flex; flex-direction: column; }
+
+  .panel-inner {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .sidebar {
+    padding: 1.5rem;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    background: var(--surface);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 0.4rem; }
+  .field label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+  input[type="text"], textarea {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.875rem;
+    padding: 0.6rem 0.75rem;
+    width: 100%;
+    transition: border-color 0.15s;
+    outline: none;
+  }
+
+  input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
+
+  textarea { resize: vertical; min-height: 140px; font-family: var(--mono); font-size: 0.8rem; }
+
+  .btn {
+    padding: 0.65rem 1rem;
+    border-radius: 6px;
+    border: none;
+    cursor: pointer;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: background 0.15s, opacity 0.15s;
+    width: 100%;
+  }
+
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-secondary {
+    background: var(--border);
+    color: var(--text);
+    margin-top: 0.5rem;
+  }
+  .btn-secondary:hover { background: #3a3d50; }
+  .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .output-area {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .step-bar {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    background: var(--bg);
+  }
+
+  .step-chip {
+    font-size: 0.7rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-weight: 500;
+    transition: all 0.2s;
+  }
+
+  .step-chip.active { border-color: var(--accent); color: var(--accent); background: rgba(59,130,246,0.1); }
+  .step-chip.done { border-color: var(--success); color: var(--success); background: rgba(34,197,94,0.1); }
+
+  .output-box {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1.25rem;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text);
+  }
+
+  .output-box .cursor {
+    display: inline-block;
+    width: 8px;
+    height: 1em;
+    background: var(--accent);
+    vertical-align: text-bottom;
+    animation: blink 1s step-end infinite;
+  }
+
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .output-box .step-header {
+    color: var(--accent);
+    font-weight: 700;
+    margin: 1rem 0 0.25rem;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .output-placeholder {
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.875rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    text-align: center;
+    padding: 2rem;
+  }
+
+  .download-bar {
+    padding: 0.75rem 1.25rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    background: var(--surface);
+  }
+
+  .download-bar span { font-size: 0.8rem; color: var(--text-muted); }
+
+  .btn-download {
+    padding: 0.4rem 1rem;
+    border-radius: 5px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .btn-download:hover { background: var(--accent); color: #fff; }
+
+  .hidden { display: none !important; }
+
+  /* Hook scorer table */
+  .table-wrapper { overflow-x: auto; padding: 1.25rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  th { text-align: left; padding: 0.5rem 0.75rem; color: var(--text-muted); font-weight: 600; font-size: 0.7rem; text-transform: uppercase; border-bottom: 1px solid var(--border); }
+  td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .verdict-strong { color: var(--success); }
+  .verdict-weak { color: var(--error); }
+  .verdict-ok { color: var(--warning); }
+
+  /* Simple cluster output */
+  .cluster-output { padding: 1.25rem; font-size: 0.875rem; line-height: 1.8; white-space: pre-wrap; font-family: var(--mono); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>YouTube <span>Metadata</span> Generator</h1>
+  <span id="channel-name">Loading...</span>
+</header>
+
+<div class="tabs">
+  <div class="tab active" data-tab="metadata">Full Metadata</div>
+  <div class="tab" data-tab="cluster">Topic Cluster</div>
+  <div class="tab" data-tab="scorer">Hook Scorer</div>
+  <div class="tab" data-tab="settings">Settings</div>
+</div>
+
+<!-- ======================== TAB 1: FULL METADATA ======================== -->
+<div class="panel active" id="panel-metadata">
+  <div class="panel-inner">
+    <div class="sidebar">
+      <div class="field">
+        <label>Script Folder Path</label>
+        <input type="text" id="folder-path" placeholder="C:\videos\my-video or ./my-video">
+      </div>
+      <div class="field">
+        <label>Topic</label>
+        <input type="text" id="topic" placeholder="e.g. attachment theory">
+      </div>
+      <button class="btn btn-primary" id="btn-generate" onclick="generateMetadata()">Generate All</button>
+      <button class="btn btn-secondary hidden" id="btn-stop" onclick="stopGeneration()">Stop</button>
+    </div>
+
+    <div class="output-area">
+      <div class="step-bar" id="step-bar">
+        <div class="step-chip" data-step="keyword-research">Keyword Research</div>
+        <div class="step-chip" data-step="serp-patterns">SERP Patterns</div>
+        <div class="step-chip" data-step="long-metadata">Long Video</div>
+        <div class="step-chip" data-step="short-1">Short 1</div>
+        <div class="step-chip" data-step="short-2">Short 2</div>
+        <div class="step-chip" data-step="short-3">Short 3</div>
+        <div class="step-chip" data-step="short-4">Short 4</div>
+        <div class="step-chip" data-step="short-5">Short 5</div>
+        <div class="step-chip" data-step="geo-optimize">GEO Optimize</div>
+      </div>
+
+      <div class="output-box" id="output-metadata">
+        <div class="output-placeholder">Enter your script folder path and topic, then click Generate All.</div>
+      </div>
+
+      <div class="download-bar hidden" id="download-bar">
+        <span id="output-filename"></span>
+        <button class="btn-download" id="btn-download" onclick="downloadOutput()">Download .md</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================== TAB 2: TOPIC CLUSTER ======================== -->
+<div class="panel" id="panel-cluster">
+  <div class="panel-inner">
+    <div class="sidebar">
+      <div class="field">
+        <label>Psychology Topic</label>
+        <input type="text" id="cluster-topic" placeholder="e.g. narcissism, attachment, anxiety">
+      </div>
+      <button class="btn btn-primary" id="btn-cluster" onclick="generateCluster()">Map Cluster</button>
+    </div>
+    <div class="output-area">
+      <div class="output-box cluster-output" id="output-cluster">
+        <div class="output-placeholder">Enter a broad psychology topic to map it into a pillar + 5 Shorts cluster strategy.</div>
+      </div>
+      <div class="download-bar hidden" id="cluster-download-bar">
+        <span id="cluster-filename"></span>
+        <button class="btn-download" id="btn-cluster-dl" onclick="downloadCluster()">Download .md</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================== TAB 3: HOOK SCORER ======================== -->
+<div class="panel" id="panel-scorer">
+  <div class="panel-inner">
+    <div class="sidebar">
+      <div class="field">
+        <label>Candidate Titles (one per line)</label>
+        <textarea id="titles-input" placeholder="Why You Self-Sabotage (And How to Stop)&#10;The Dark Side of Empathy&#10;7 Signs of Anxious Attachment&#10;..."></textarea>
+      </div>
+      <button class="btn btn-primary" id="btn-score" onclick="scoreTitles()">Score Titles</button>
+    </div>
+    <div class="output-area">
+      <div class="output-box" id="output-scorer">
+        <div class="output-placeholder">Paste your title candidates on the left, then click Score Titles.</div>
+      </div>
+      <div class="download-bar hidden" id="scorer-download-bar">
+        <span id="scorer-filename"></span>
+        <button class="btn-download" id="btn-scorer-dl" onclick="downloadScorer()">Download .md</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================== TAB 4: SETTINGS ======================== -->
+<div class="panel" id="panel-settings">
+  <div style="max-width:480px;margin:3rem auto;padding:0 1.5rem;display:flex;flex-direction:column;gap:1.5rem;">
+
+    <div style="display:flex;flex-direction:column;gap:0.4rem;">
+      <h2 style="font-size:1rem;font-weight:600;">DeepSeek API Key</h2>
+      <p style="font-size:0.8rem;color:var(--text-muted);">Saved locally to <code style="background:var(--border);padding:0.1rem 0.4rem;border-radius:3px;">.env</code> — never committed to git.</p>
+    </div>
+
+    <div id="key-status" style="display:none;font-size:0.8rem;padding:0.6rem 0.75rem;border-radius:6px;border:1px solid var(--border);color:var(--text-muted);"></div>
+
+    <div class="field">
+      <label>API Key</label>
+      <input type="password" id="api-key-input" placeholder="sk-..." autocomplete="off">
+    </div>
+
+    <button class="btn btn-primary" onclick="saveApiKey()">Save Key</button>
+
+    <div id="key-feedback" style="display:none;font-size:0.8rem;padding:0.6rem 0.75rem;border-radius:6px;"></div>
+
+    <hr style="border:none;border-top:1px solid var(--border);">
+
+    <div style="display:flex;flex-direction:column;gap:0.4rem;">
+      <h2 style="font-size:1rem;font-weight:600;">Channel Profile</h2>
+      <p style="font-size:0.8rem;color:var(--text-muted);">Edit <code style="background:var(--border);padding:0.1rem 0.4rem;border-radius:3px;">channel-profile.md</code> in your editor to set your channel name, audience, and tone. All prompts read this file automatically.</p>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  // ---------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------
+  let currentReader = null;
+  let currentOutputFile = null;
+  let clusterOutputFile = null;
+  let scorerOutputFile = null;
+  let currentStep = null;
+  const stepOrder = ['keyword-research','serp-patterns','long-metadata','short-1','short-2','short-3','short-4','short-5','geo-optimize'];
+
+  // ---------------------------------------------------------------------------
+  // Tab switching
+  // ---------------------------------------------------------------------------
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(`panel-${tab.dataset.tab}`).classList.add('active');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Startup: load channel profile + API key status
+  // ---------------------------------------------------------------------------
+  fetch('/profile').then(r => r.json()).then(data => {
+    document.getElementById('channel-name').textContent = data.name;
+  }).catch(() => {
+    document.getElementById('channel-name').textContent = 'Not configured';
+  });
+
+  fetch('/settings').then(r => r.json()).then(data => {
+    const el = document.getElementById('key-status');
+    if (data.configured) {
+      el.style.display = 'block';
+      el.style.borderColor = 'var(--success)';
+      el.style.color = 'var(--success)';
+      el.textContent = `API key configured: ${data.masked}`;
+    } else {
+      el.style.display = 'block';
+      el.style.borderColor = 'var(--warning)';
+      el.style.color = 'var(--warning)';
+      el.textContent = 'No API key set — go to the Settings tab to add one.';
+    }
+  }).catch(() => {});
+
+  // ---------------------------------------------------------------------------
+  // Settings: save API key
+  // ---------------------------------------------------------------------------
+  async function saveApiKey() {
+    const key = document.getElementById('api-key-input').value.trim();
+    const fb = document.getElementById('key-feedback');
+    if (!key) { showFeedback(fb, 'error', 'Please enter your API key.'); return; }
+    try {
+      const r = await fetch('/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: key }),
+      });
+      if (r.ok) {
+        document.getElementById('api-key-input').value = '';
+        showFeedback(fb, 'success', 'API key saved to .env — ready to generate.');
+        const status = document.getElementById('key-status');
+        status.style.display = 'block';
+        status.style.borderColor = 'var(--success)';
+        status.style.color = 'var(--success)';
+        status.textContent = `API key configured: sk-...${key.slice(-4)}`;
+      } else {
+        const err = await r.json();
+        showFeedback(fb, 'error', err.detail || 'Failed to save key.');
+      }
+    } catch (e) {
+      showFeedback(fb, 'error', e.message);
+    }
+  }
+
+  function showFeedback(el, type, msg) {
+    el.style.display = 'block';
+    el.style.background = type === 'success' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)';
+    el.style.border = `1px solid ${type === 'success' ? 'var(--success)' : 'var(--error)'}`;
+    el.style.color = type === 'success' ? 'var(--success)' : 'var(--error)';
+    el.textContent = msg;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Step bar helpers
+  // ---------------------------------------------------------------------------
+  function resetSteps() {
+    document.querySelectorAll('.step-chip').forEach(c => {
+      c.classList.remove('active', 'done');
+    });
+    currentStep = null;
+  }
+
+  function activateStep(step) {
+    if (currentStep && currentStep !== step) {
+      const prev = document.querySelector(`.step-chip[data-step="${currentStep}"]`);
+      if (prev) { prev.classList.remove('active'); prev.classList.add('done'); }
+    }
+    currentStep = step;
+    const chip = document.querySelector(`.step-chip[data-step="${step}"]`);
+    if (chip) chip.classList.add('active');
+  }
+
+  function markAllDone() {
+    document.querySelectorAll('.step-chip').forEach(c => {
+      c.classList.remove('active');
+      c.classList.add('done');
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Output box helpers
+  // ---------------------------------------------------------------------------
+  const STEP_LABELS = {
+    'keyword-research': '── Keyword Research',
+    'serp-patterns':    '── SERP Patterns',
+    'long-metadata':    '── Long Video Metadata',
+    'short-1':          '── Short 1',
+    'short-2':          '── Short 2',
+    'short-3':          '── Short 3',
+    'short-4':          '── Short 4',
+    'short-5':          '── Short 5',
+    'geo-optimize':     '── GEO-Optimized Description',
+    'topic-cluster':    '── Topic Cluster',
+    'hook-scorer':      '── Hook Scorer',
+  };
+
+  function initOutput(boxId) {
+    const box = document.getElementById(boxId);
+    box.innerHTML = '';
+    return box;
+  }
+
+  function appendToken(box, step, token, lastStep) {
+    if (step !== lastStep) {
+      const header = document.createElement('div');
+      header.className = 'step-header';
+      header.textContent = STEP_LABELS[step] || step;
+      box.appendChild(header);
+    }
+    const existing = box.lastChild;
+    if (existing && existing.nodeType === Node.TEXT_NODE) {
+      existing.textContent += token;
+    } else {
+      box.appendChild(document.createTextNode(token));
+    }
+    box.scrollTop = box.scrollHeight;
+    return step;
+  }
+
+  // ---------------------------------------------------------------------------
+  // SSE consumer
+  // ---------------------------------------------------------------------------
+  async function consumeSSE(url, body, onToken, onDone, onError) {
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok) { onError(`Server error: ${resp.status}`); return; }
+      const reader = resp.body.getReader();
+      currentReader = reader;
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          try {
+            const ev = JSON.parse(line.slice(6));
+            if (ev.step === 'done') { onDone(ev.output_file); return; }
+            if (ev.step === 'error') { onError(ev.message); return; }
+            if (ev.token) onToken(ev.step, ev.token);
+          } catch { /* malformed event */ }
+        }
+      }
+    } catch (e) {
+      if (e.name !== 'AbortError') onError(e.message);
+    } finally {
+      currentReader = null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tab 1: Full Metadata
+  // ---------------------------------------------------------------------------
+  async function generateMetadata() {
+    const folder = document.getElementById('folder-path').value.trim();
+    const topic = document.getElementById('topic').value.trim();
+    if (!folder || !topic) { alert('Please enter both folder path and topic.'); return; }
+
+    document.getElementById('btn-generate').disabled = true;
+    document.getElementById('btn-stop').classList.remove('hidden');
+    document.getElementById('download-bar').classList.add('hidden');
+    resetSteps();
+
+    const box = initOutput('output-metadata');
+    let lastStep = null;
+    currentOutputFile = null;
+
+    await consumeSSE(
+      '/generate/full-metadata',
+      { folder, topic },
+      (step, token) => {
+        activateStep(step);
+        lastStep = appendToken(box, step, token, lastStep);
+      },
+      (filename) => {
+        markAllDone();
+        currentOutputFile = filename;
+        document.getElementById('output-filename').textContent = filename;
+        document.getElementById('download-bar').classList.remove('hidden');
+        document.getElementById('btn-generate').disabled = false;
+        document.getElementById('btn-stop').classList.add('hidden');
+      },
+      (msg) => {
+        box.appendChild(Object.assign(document.createElement('div'), { style: 'color:var(--error);margin-top:1rem', textContent: `Error: ${msg}` }));
+        document.getElementById('btn-generate').disabled = false;
+        document.getElementById('btn-stop').classList.add('hidden');
+      }
+    );
+  }
+
+  function stopGeneration() {
+    if (currentReader) { currentReader.cancel(); currentReader = null; }
+    document.getElementById('btn-generate').disabled = false;
+    document.getElementById('btn-stop').classList.add('hidden');
+  }
+
+  function downloadOutput() {
+    if (currentOutputFile) window.open(`/outputs/${currentOutputFile}`, '_blank');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tab 2: Topic Cluster
+  // ---------------------------------------------------------------------------
+  async function generateCluster() {
+    const topic = document.getElementById('cluster-topic').value.trim();
+    if (!topic) { alert('Please enter a topic.'); return; }
+
+    document.getElementById('btn-cluster').disabled = true;
+    document.getElementById('cluster-download-bar').classList.add('hidden');
+    clusterOutputFile = null;
+
+    const box = initOutput('output-cluster');
+    let lastStep = null;
+
+    await consumeSSE(
+      '/generate/topic-cluster',
+      { topic },
+      (step, token) => { lastStep = appendToken(box, step, token, lastStep); },
+      (filename) => {
+        clusterOutputFile = filename;
+        document.getElementById('cluster-filename').textContent = filename;
+        document.getElementById('cluster-download-bar').classList.remove('hidden');
+        document.getElementById('btn-cluster').disabled = false;
+      },
+      (msg) => {
+        box.appendChild(Object.assign(document.createElement('div'), { style: 'color:var(--error)', textContent: `Error: ${msg}` }));
+        document.getElementById('btn-cluster').disabled = false;
+      }
+    );
+  }
+
+  function downloadCluster() {
+    if (clusterOutputFile) window.open(`/outputs/${clusterOutputFile}`, '_blank');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tab 3: Hook Scorer
+  // ---------------------------------------------------------------------------
+  async function scoreTitles() {
+    const titles = document.getElementById('titles-input').value.trim();
+    if (!titles) { alert('Please paste at least one title.'); return; }
+
+    document.getElementById('btn-score').disabled = true;
+    document.getElementById('scorer-download-bar').classList.add('hidden');
+    scorerOutputFile = null;
+
+    const box = initOutput('output-scorer');
+    let lastStep = null;
+
+    await consumeSSE(
+      '/generate/hook-scorer',
+      { titles },
+      (step, token) => { lastStep = appendToken(box, step, token, lastStep); },
+      (filename) => {
+        scorerOutputFile = filename;
+        document.getElementById('scorer-filename').textContent = filename;
+        document.getElementById('scorer-download-bar').classList.remove('hidden');
+        document.getElementById('btn-score').disabled = false;
+      },
+      (msg) => {
+        box.appendChild(Object.assign(document.createElement('div'), { style: 'color:var(--error)', textContent: `Error: ${msg}` }));
+        document.getElementById('btn-score').disabled = false;
+      }
+    );
+  }
+
+  function downloadScorer() {
+    if (scorerOutputFile) window.open(`/outputs/${scorerOutputFile}`, '_blank');
+  }
+</script>
+</body>
+</html>
