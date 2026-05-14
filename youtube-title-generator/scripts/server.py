@@ -5,7 +5,10 @@ Open:     http://localhost:8000
 """
 import json
 import os
+import re
 import sys
+import uuid
+from datetime import date
 from pathlib import Path
 
 import uvicorn
@@ -21,8 +24,10 @@ load_dotenv(ENV_FILE)
 ROOT = Path(__file__).parent.parent
 UI_FILE = ROOT / "ui" / "index.html"
 OUTPUTS_DIR = ROOT / "outputs"
+BACKLOG_FILE = OUTPUTS_DIR / "topic-backlog.json"
 sys.path.insert(0, str(Path(__file__).parent))
 
+from youtube_api import fetch_channels, format_channel_for_prompt
 from run import (
     CHANNEL_PROFILE,
     DEEPSEEK_BASE_URL,
@@ -96,6 +101,18 @@ class SettingsRequest(BaseModel):
     api_key: str
 
 
+class ChannelAnalysisRequest(BaseModel):
+    channels: list[str]
+
+
+class BacklogSaveRequest(BaseModel):
+    topics: list[dict]
+
+
+class BacklogStatusUpdate(BaseModel):
+    status: str
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -123,7 +140,11 @@ async def save_settings(req: SettingsRequest):
 async def serve_ui():
     if not UI_FILE.exists():
         raise HTTPException(status_code=404, detail="ui/index.html not found")
-    return FileResponse(UI_FILE, media_type="text/html")
+    return FileResponse(
+        UI_FILE,
+        media_type="text/html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/profile")
@@ -306,6 +327,179 @@ async def generate_hook_scorer(req: HookScorerRequest):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Backlog helpers
+# ---------------------------------------------------------------------------
+
+def _load_backlog() -> list[dict]:
+    OUTPUTS_DIR.mkdir(exist_ok=True)
+    if not BACKLOG_FILE.exists():
+        return []
+    try:
+        return json.loads(BACKLOG_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def _save_backlog(topics: list[dict]) -> None:
+    OUTPUTS_DIR.mkdir(exist_ok=True)
+    BACKLOG_FILE.write_text(json.dumps(topics, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _get_yt_api_key() -> str:
+    load_dotenv(ENV_FILE, override=True)
+    key = os.environ.get("GOOGLE_API_KEY", "")
+    if not key:
+        raise HTTPException(status_code=500, detail="GOOGLE_API_KEY not set in .env")
+    return key
+
+
+# ---------------------------------------------------------------------------
+# Channel Research & Content Calendar routes
+# ---------------------------------------------------------------------------
+
+@app.post("/analyze/channels")
+async def analyze_channels(req: ChannelAnalysisRequest):
+    async def event_stream():
+        try:
+            yt_key = _get_yt_api_key()
+            client = get_async_client()
+            channel_profile = read_file(CHANNEL_PROFILE)
+
+            handles = [h.strip() for h in req.channels if h.strip()]
+            if not handles:
+                yield sse_error("No channels provided")
+                return
+
+            # Fetch YouTube data for each channel
+            yield sse("fetching", f"Fetching video data for {len(handles)} channel(s) via YouTube API...\n")
+            channels_data = await fetch_channels(handles, yt_key)
+
+            # Analyze each channel with DeepSeek
+            all_analyses: list[str] = []
+            analysis_system = read_prompt("channel-topic-analysis")
+
+            for ch in channels_data:
+                if "error" in ch:
+                    yield sse(f"channel-{ch['handle']}", f"\n[{ch['handle']}] Error: {ch['error']}\n")
+                    all_analyses.append(f"## {ch['handle']}\nError: {ch['error']}\n")
+                    continue
+
+                channel_text = format_channel_for_prompt(ch)
+                parts: list[str] = []
+                async for token in stream_deepseek_async(client, MODEL_CREATIVE, analysis_system, channel_text):
+                    yield sse(f"channel-{ch['handle']}", token)
+                    parts.append(token)
+                analysis = "".join(parts)
+                all_analyses.append(f"## Analysis: {ch['title']} ({ch['handle']})\n{analysis}\n")
+
+            # Synthesize topic suggestions
+            combined_analyses = "\n\n".join(all_analyses)
+            suggestion_system = (
+                f"{read_prompt('topic-suggestions')}\n\n"
+                f"---\n## TheInnerWar Channel Profile\n{channel_profile}"
+            )
+            suggestion_user = f"Competitor channel analyses:\n\n{combined_analyses}"
+
+            suggestion_parts: list[str] = []
+            async for token in stream_deepseek_async(client, MODEL_CREATIVE, suggestion_system, suggestion_user):
+                yield sse("topic-suggestions", token)
+                suggestion_parts.append(token)
+            suggestion_text = "".join(suggestion_parts)
+
+            # Parse JSON topics and add to backlog
+            json_match = re.search(r"\[[\s\S]*\]", suggestion_text)
+            saved_count = 0
+            if json_match:
+                try:
+                    new_topics = json.loads(json_match.group())
+                    existing = _load_backlog()
+                    today = date.today().isoformat()
+                    for t in new_topics:
+                        t["id"] = str(uuid.uuid4())
+                        t["created_at"] = today
+                        t["status"] = "new"
+                        existing.append(t)
+                    _save_backlog(existing)
+                    saved_count = len(new_topics)
+                except json.JSONDecodeError:
+                    pass
+
+            yield f"data: {json.dumps({'step': 'done', 'topics_saved': saved_count})}\n\n"
+
+        except Exception as e:
+            yield sse_error(str(e))
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/backlog")
+async def get_backlog():
+    return _load_backlog()
+
+
+@app.post("/backlog")
+async def save_to_backlog(req: BacklogSaveRequest):
+    existing = _load_backlog()
+    today = date.today().isoformat()
+    for t in req.topics:
+        t.setdefault("id", str(uuid.uuid4()))
+        t.setdefault("created_at", today)
+        t.setdefault("status", "new")
+        existing.append(t)
+    _save_backlog(existing)
+    return {"saved": len(req.topics), "total": len(existing)}
+
+
+@app.patch("/backlog/{topic_id}")
+async def update_backlog_status(topic_id: str, req: BacklogStatusUpdate):
+    valid = {"new", "scheduled", "used"}
+    if req.status not in valid:
+        raise HTTPException(status_code=400, detail=f"status must be one of {valid}")
+    topics = _load_backlog()
+    for t in topics:
+        if t.get("id") == topic_id:
+            t["status"] = req.status
+            _save_backlog(topics)
+            return {"ok": True}
+    raise HTTPException(status_code=404, detail="Topic not found")
+
+
+@app.delete("/backlog/{topic_id}")
+async def delete_backlog_topic(topic_id: str):
+    topics = _load_backlog()
+    filtered = [t for t in topics if t.get("id") != topic_id]
+    if len(filtered) == len(topics):
+        raise HTTPException(status_code=404, detail="Topic not found")
+    _save_backlog(filtered)
+    return {"ok": True, "remaining": len(filtered)}
+
+
+@app.post("/generate/from-backlog/{topic_id}")
+async def generate_from_backlog(topic_id: str, req: FullMetadataRequest):
+    """Run the full metadata pipeline with the topic pre-filled from the backlog."""
+    topics = _load_backlog()
+    topic_entry = next((t for t in topics if t.get("id") == topic_id), None)
+    if not topic_entry:
+        raise HTTPException(status_code=404, detail="Topic not found in backlog")
+
+    # Mark as used
+    topic_entry["status"] = "used"
+    _save_backlog(topics)
+
+    # Delegate to the existing full-metadata pipeline
+    filled_req = FullMetadataRequest(
+        folder=req.folder,
+        topic=topic_entry.get("title", req.topic),
+        research=req.research,
+    )
+    return await generate_full_metadata(filled_req)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What Is This? — YouTube Metadata Generator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117; --surface: #1a1d27; --border: #2a2d3e;
+    --accent: #3b82f6; --text: #e2e8f0; --muted: #94a3b8;
+    --green: #22c55e; --yellow: #f59e0b; --purple: #8b5cf6; --red: #ef4444;
+  }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 2rem 1rem; line-height: 1.6; }
+  .wrap { max-width: 740px; margin: 0 auto; display: flex; flex-direction: column; gap: 2rem; }
+
+  h1 { font-size: 1.4rem; font-weight: 700; }
+  h1 span { color: var(--accent); }
+  h2 { font-size: 1rem; font-weight: 700; margin-bottom: 0.6rem; }
+  .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 0.3rem; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .card-title { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+
+  /* highlight card border for key sections */
+  .card.highlight-purple { border-color: #4c2d85; }
+  .card.highlight-yellow { border-color: #7a5010; }
+
+  p { font-size: 0.875rem; color: var(--muted); }
+  p strong { color: var(--text); }
+
+  .flow { display: flex; flex-direction: column; gap: 0.5rem; }
+  .step { display: flex; gap: 0.75rem; align-items: flex-start; }
+  .num { min-width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.7rem; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 0.1rem; flex-shrink: 0; }
+  .num.purple { background: var(--purple); }
+  .num.yellow { background: var(--yellow); }
+  .step-text { font-size: 0.875rem; }
+  .step-text strong { color: var(--text); }
+  .step-text span { color: var(--muted); font-size: 0.8rem; display: block; margin-top: 0.1rem; }
+
+  .pipeline { display: flex; flex-direction: column; }
+  .pipe-row { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
+  .pipe-row:last-child { border-bottom: none; }
+  .pipe-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; min-width: 120px; padding-top: 0.15rem; flex-shrink: 0; }
+  .pipe-desc { font-size: 0.8rem; color: var(--muted); }
+
+  .btn-demo { display: inline-block; padding: 0.2rem 0.65rem; border-radius: 5px; font-size: 0.72rem; font-weight: 700; border: 1px solid; vertical-align: middle; }
+  .btn-blue { border-color: var(--accent); color: var(--accent); background: rgba(59,130,246,0.12); }
+  .btn-green { border-color: var(--green); color: var(--green); background: rgba(34,197,94,0.1); }
+
+  .criteria { display: flex; flex-direction: column; gap: 0.4rem; }
+  .criterion { display: flex; gap: 0.6rem; align-items: flex-start; font-size: 0.82rem; }
+  .rank { font-size: 0.65rem; font-weight: 700; min-width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--border); color: var(--muted); flex-shrink: 0; margin-top: 0.1rem; }
+  .rank.top { background: rgba(34,197,94,0.2); color: var(--green); }
+  .criterion-text { color: var(--muted); }
+  .criterion-text strong { color: var(--text); }
+
+  .tag-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.25rem; }
+  .tag { font-size: 0.68rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 4px; border: 1px solid var(--border); color: var(--muted); }
+
+  .apis { display: flex; flex-direction: column; gap: 0.5rem; }
+  .api-row { display: flex; gap: 0.75rem; align-items: flex-start; font-size: 0.825rem; }
+  .api-tag { font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 4px; text-transform: uppercase; flex-shrink: 0; margin-top: 0.2rem; }
+  .tag-yt { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid var(--red); }
+  .tag-ds { background: rgba(59,130,246,0.15); color: var(--accent); border: 1px solid var(--accent); }
+  .api-detail { color: var(--muted); font-size: 0.78rem; }
+
+  .file-list { display: flex; flex-direction: column; gap: 0.35rem; }
+  .file-row { display: flex; gap: 0.75rem; font-size: 0.8rem; }
+  .file-path { font-family: 'JetBrains Mono', 'Fira Code', monospace; color: var(--accent); font-size: 0.73rem; min-width: 200px; flex-shrink: 0; }
+  .file-note { color: var(--muted); }
+
+  .cmd { background: #0a0c12; border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 1rem; font-family: monospace; font-size: 0.82rem; color: var(--green); }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  footer { font-size: 0.75rem; color: var(--muted); text-align: center; padding-top: 1rem; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div>
+    <h1>YouTube <span>Metadata</span> Generator</h1>
+    <p class="subtitle">Turns competitor research into upload-ready titles, descriptions, tags, chapters, and Shorts metadata — automatically.</p>
+  </div>
+
+  <!-- Quick start -->
+  <div class="card">
+    <div class="card-title">Quick Start</div>
+    <div class="flow">
+      <div class="step"><div class="num">1</div><div class="step-text"><strong>Run the server</strong></div></div>
+      <div class="cmd">uv run scripts/server.py</div>
+      <div class="step"><div class="num">2</div><div class="step-text"><strong>Open the app</strong> → <a href="http://localhost:8000" style="color:var(--accent)">http://localhost:8000</a><span>First time: go to Settings tab and paste your DeepSeek API key.</span></div></div>
+      <div class="step"><div class="num">3</div><div class="step-text"><strong>Research competitors</strong> → Channel Research tab<span>Paste handles like @Psych2go. Real YouTube video data is fetched and analyzed.</span></div></div>
+      <div class="step"><div class="num">4</div><div class="step-text"><strong>Pick a topic</strong> → Content Calendar tab<span>Topics saved automatically. Choose one and click Use in Pipeline or Cluster.</span></div></div>
+      <div class="step"><div class="num">5</div><div class="step-text"><strong>Generate metadata</strong> → Full Metadata tab<span>Provide your script folder. The full pipeline runs and outputs a .md file.</span></div></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- CHANNEL RESEARCH -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="card highlight-purple">
+    <div class="card-title">Channel Research — What It Does</div>
+    <p>You paste a list of competitor YouTube channels (e.g. <strong>@Psych2go</strong>, <strong>@BetterIdeas</strong>). The tool does three things automatically:</p>
+    <div class="flow">
+      <div class="step">
+        <div class="num purple">1</div>
+        <div class="step-text"><strong>Fetches real data from YouTube</strong><span>Uses the YouTube Data API to pull the top 50 most-viewed videos from each channel — actual titles, view counts, tags, and publish dates. No guessing.</span></div>
+      </div>
+      <div class="step">
+        <div class="num purple">2</div>
+        <div class="step-text"><strong>Analyzes each channel with DeepSeek</strong><span>For each channel it identifies: recurring content pillars, the emotional hook patterns that get most views, and gaps — topics the channel hasn't covered well that their audience clearly wants.</span></div>
+      </div>
+      <div class="step">
+        <div class="num purple">3</div>
+        <div class="step-text"><strong>Synthesizes 12 topic suggestions for your channel</strong><span>Combines all channel analyses with your channel profile (channel-profile.md) to generate 12 ranked topic ideas — tailored to TheInnerWar's tone and pillars, not just generic ideas.</span></div>
+      </div>
+    </div>
+    <p>All 12 topics are <strong>automatically saved</strong> to the Content Calendar. Nothing is lost between sessions.</p>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- HOW TOPICS ARE RANKED -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="card">
+    <div class="card-title">How Are Topics Ranked?</div>
+    <p>DeepSeek scores and orders the 12 suggestions by four criteria. Rank 1 = highest priority:</p>
+    <div class="criteria" style="margin-top:0.25rem">
+      <div class="criterion">
+        <div class="rank top">1</div>
+        <div class="criterion-text"><strong>High demand + underserved.</strong> The topic has clear audience interest across multiple channels but none of them have covered it well. The gap is real.</div>
+      </div>
+      <div class="criterion">
+        <div class="rank top">2</div>
+        <div class="criterion-text"><strong>Fits your channel's core pillars.</strong> Dark psychology of modern life, relationship psychology, or identity and self-sabotage. Off-topic suggestions are excluded.</div>
+      </div>
+      <div class="criterion">
+        <div class="rank">3</div>
+        <div class="criterion-text"><strong>Can generate both a long video AND 5 Shorts.</strong> Topics that are too narrow (only one angle) are ranked lower.</div>
+      </div>
+      <div class="criterion">
+        <div class="rank">4</div>
+        <div class="criterion-text"><strong>An emotionally resonant title is possible.</strong> Not just "How to X" but something with psychological tension, curiosity, or identity stakes.</div>
+      </div>
+    </div>
+    <p style="margin-top:0.25rem">Each topic also shows its <strong>Appeal</strong> (High / Medium) and the <strong>source channels</strong> that inspired it, so you know where the evidence came from.</p>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- CONTENT CALENDAR -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="card highlight-yellow">
+    <div class="card-title">Content Calendar — What It Does</div>
+    <p>This is your <strong>saved topic backlog</strong>. Every topic generated by Channel Research lands here automatically. You can come back any time — topics persist between sessions in <code style="font-size:0.75rem;background:var(--border);padding:0.1rem 0.35rem;border-radius:3px">outputs/topic-backlog.json</code>.</p>
+
+    <div class="pipeline" style="margin-top:0.25rem">
+      <div class="pipe-row">
+        <div class="pipe-label" style="color:var(--muted)">Status badges</div>
+        <div class="pipe-desc">Each topic has a <strong>status</strong>: <span style="color:var(--accent);font-weight:600">New</span> → <span style="color:var(--yellow);font-weight:600">Scheduled</span> → <span style="color:var(--green);font-weight:600">Used</span>. Click the badge to cycle through. Helps you track what's in progress and what's done.</div>
+      </div>
+      <div class="pipe-row">
+        <div class="pipe-label" style="color:var(--accent)">Use in Pipeline</div>
+        <div class="pipe-desc">Pre-fills the topic into the Full Metadata tab and switches you there. You then add your script folder path and click Generate. The full 5-step pipeline runs on that topic.</div>
+      </div>
+      <div class="pipe-row">
+        <div class="pipe-label" style="color:var(--purple)">Cluster</div>
+        <div class="pipe-desc">Runs the Topic Cluster feature on that topic — maps it into a pillar video concept + 5 Shorts angles + recommended upload order. Use this <em>before</em> writing your script to plan the content.</div>
+      </div>
+      <div class="pipe-row">
+        <div class="pipe-label" style="color:var(--red)">Delete</div>
+        <div class="pipe-desc">Permanently removes the topic from the backlog. Confirm prompt shown before deletion.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- USE IN PIPELINE vs CLUSTER -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="card">
+    <div class="card-title">Use in Pipeline vs Cluster — Which to Choose?</div>
+    <div class="flow">
+      <div class="step">
+        <div class="num" style="background:var(--accent)">A</div>
+        <div class="step-text">
+          <strong><span class="btn-demo btn-blue">Use in Pipeline</span> — you already have a script written</strong>
+          <span>Goes straight to Full Metadata. You supply a folder with <code style="font-size:0.75rem;background:var(--border);padding:0.05rem 0.3rem;border-radius:3px">long-script.md</code> + up to 5 Short scripts. The pipeline generates all titles, descriptions, tags, chapters, and GEO-optimized copy.</span>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num" style="background:var(--purple)">B</div>
+        <div class="step-text">
+          <strong><span class="btn-demo" style="border-color:var(--purple);color:var(--purple);background:rgba(139,92,246,0.1)">Cluster</span> — you haven't written the script yet</strong>
+          <span>Runs Topic Cluster first. Maps the topic into 1 pillar video structure + 5 distinct Shorts angles + the recommended upload order. Use the output to plan and write your scripts, then come back and run Use in Pipeline.</span>
+        </div>
+      </div>
+    </div>
+    <p style="border-top:1px solid var(--border);padding-top:0.75rem;margin-top:0.25rem">Typical flow: <strong>Cluster first → write scripts → Use in Pipeline.</strong></p>
+  </div>
+
+  <!-- Pipeline -->
+  <div class="card">
+    <div class="card-title">Full Metadata Pipeline (5 Steps, runs automatically)</div>
+    <div class="pipeline">
+      <div class="pipe-row"><div class="pipe-label" style="color:var(--accent)">1 · Keywords</div><div class="pipe-desc">Extracts primary keyword, 5 topic clusters, 5 long-tail variants, and terms to avoid — from your script and topic.</div></div>
+      <div class="pipe-row"><div class="pipe-label" style="color:var(--accent)">2 · SERP Patterns</div><div class="pipe-desc">Identifies dominant title formats, People Also Ask angles, and featured snippet targets for the primary keyword.</div></div>
+      <div class="pipe-row"><div class="pipe-label" style="color:var(--green)">3 · Long Video</div><div class="pipe-desc">Generates title (≤70 chars), 4-paragraph description, 15–20 tags, 3–5 hashtags, and 5–8 chapter timestamps.</div></div>
+      <div class="pipe-row"><div class="pipe-label" style="color:var(--green)">4 · 5 Shorts</div><div class="pipe-desc">For each Short script: hook line, title (&lt;50 chars), 2-line description, 5–8 tags, and hook type classification.</div></div>
+      <div class="pipe-row"><div class="pipe-label" style="color:var(--purple)">5 · GEO Optimize</div><div class="pipe-desc">Rewrites the description so AI engines (ChatGPT, Perplexity, Google AI) are more likely to cite your video: adds a definition block, quotable statement, Q&amp;A pair, and source signal.</div></div>
+    </div>
+  </div>
+
+  <!-- APIs -->
+  <div class="card">
+    <div class="card-title">APIs Used</div>
+    <div class="apis">
+      <div class="api-row">
+        <span class="api-tag tag-yt">YouTube</span>
+        <div>
+          <div>YouTube Data API v3 — Channel Research tab only</div>
+          <div class="api-detail">Key: <code style="font-size:0.75rem">GOOGLE_API_KEY</code> in .env &nbsp;·&nbsp; ~3 quota units per channel &nbsp;·&nbsp; 10,000 free per day &nbsp;·&nbsp; Must be enabled in Google Cloud Console</div>
+        </div>
+      </div>
+      <div class="api-row">
+        <span class="api-tag tag-ds">DeepSeek</span>
+        <div>
+          <div>DeepSeek Chat + Reasoner — all generation steps</div>
+          <div class="api-detail">Key: <code style="font-size:0.75rem">DEEPSEEK_API_KEY</code> in .env &nbsp;·&nbsp; deepseek-chat for metadata &nbsp;·&nbsp; deepseek-reasoner for Topic Cluster</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Script folder -->
+  <div class="card">
+    <div class="card-title">Script Folder Format (for Full Metadata)</div>
+    <div class="file-list">
+      <div class="file-row"><div class="file-path">my-video/long-script.md</div><div class="file-note">Full script for the long-form video — required</div></div>
+      <div class="file-row"><div class="file-path">my-video/short-1.md</div><div class="file-note">Script for Short 1 — optional</div></div>
+      <div class="file-row"><div class="file-path">my-video/short-2.md … short-5.md</div><div class="file-note">Up to 5 Shorts. Missing ones are skipped.</div></div>
+    </div>
+    <p style="margin-top:0.5rem">Enter the <strong>absolute path</strong> in the Full Metadata tab, e.g. <code style="background:var(--border);padding:0.1rem 0.35rem;border-radius:3px;font-size:0.75rem">C:\videos\my-video</code></p>
+  </div>
+
+  <!-- Key files -->
+  <div class="card">
+    <div class="card-title">Key Files to Know</div>
+    <div class="file-list">
+      <div class="file-row"><div class="file-path">channel-profile.md</div><div class="file-note">Your channel name, audience, tone, content pillars. All prompts read this. Edit it first.</div></div>
+      <div class="file-row"><div class="file-path">.env</div><div class="file-note">API keys (DEEPSEEK_API_KEY, GOOGLE_API_KEY). Never commit.</div></div>
+      <div class="file-row"><div class="file-path">outputs/topic-backlog.json</div><div class="file-note">Saved topics from Channel Research. Persists between sessions.</div></div>
+      <div class="file-row"><div class="file-path">outputs/YYYY-MM-DD_*.md</div><div class="file-note">Generated metadata — one file per pipeline run.</div></div>
+      <div class="file-row"><div class="file-path">prompts/*.md</div><div class="file-note">All DeepSeek system prompts. Edit these to change how output is generated.</div></div>
+    </div>
+  </div>
+
+  <footer>youtube-title-generator &nbsp;·&nbsp; DeepSeek + YouTube Data API v3 &nbsp;·&nbsp; <a href="http://localhost:8000" style="color:var(--accent)">Open App →</a></footer>
+
+</div>
+</body>
+</html>
