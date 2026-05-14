@@ -113,6 +113,10 @@ class BacklogStatusUpdate(BaseModel):
     status: str
 
 
+class ContentBriefRequest(BaseModel):
+    topic: str
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -500,6 +504,64 @@ async def generate_from_backlog(topic_id: str, req: FullMetadataRequest):
         research=req.research,
     )
     return await generate_full_metadata(filled_req)
+
+
+@app.post("/generate/content-brief")
+async def generate_content_brief(req: ContentBriefRequest):
+    """Keyword research + SERP analysis + full pre-production brief. No script needed."""
+    async def event_stream():
+        try:
+            client = get_async_client()
+            channel_profile = read_file(CHANNEL_PROFILE)
+
+            # Step 1: keyword research (topic only, no script)
+            kw_system = f"{read_prompt('keyword-research')}\n\n---\n## Channel Profile\n{channel_profile}"
+            kw_user = f"Topic: {req.topic}\n\nNo script available yet — generate keyword research based on the topic alone."
+            kw_parts: list[str] = []
+            async for token in stream_deepseek_async(client, MODEL_CREATIVE, kw_system, kw_user):
+                yield sse("keyword-research", token)
+                kw_parts.append(token)
+            keyword_data = "".join(kw_parts)
+
+            # Step 2: SERP patterns
+            primary_kw = _extract_primary_keyword(keyword_data)
+            serp_system = f"{read_prompt('serp-patterns')}\n\n---\n## Channel Profile\n{channel_profile}"
+            serp_parts: list[str] = []
+            async for token in stream_deepseek_async(client, MODEL_CREATIVE, serp_system, f"Primary keyword: {primary_kw}"):
+                yield sse("serp-patterns", token)
+                serp_parts.append(token)
+            serp_data = "".join(serp_parts)
+
+            # Step 3: content brief
+            brief_system = f"{read_prompt('content-brief')}\n\n---\n## Channel Profile\n{channel_profile}"
+            brief_user = (
+                f"Topic: {req.topic}\n\n"
+                f"Keyword Research:\n{keyword_data}\n\n"
+                f"SERP Patterns:\n{serp_data}"
+            )
+            brief_parts: list[str] = []
+            async for token in stream_deepseek_async(client, MODEL_CREATIVE, brief_system, brief_user):
+                yield sse("content-brief", token)
+                brief_parts.append(token)
+
+            all_content = (
+                f"# Content Brief — {req.topic}\n\n"
+                f"## Keyword Research\n{keyword_data}\n\n"
+                f"## SERP Patterns\n{serp_data}\n\n"
+                f"## Pre-Production Brief\n{''.join(brief_parts)}\n"
+            )
+            slug = f"brief-{req.topic.lower().replace(' ', '-')[:40]}"
+            out_path = save_output(slug, all_content)
+            yield sse_done(out_path.name)
+
+        except Exception as e:
+            yield sse_error(str(e))
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 if __name__ == "__main__":

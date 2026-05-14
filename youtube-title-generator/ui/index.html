@@ -285,6 +285,61 @@
   .appeal-high { color: var(--success); font-weight: 600; }
   .appeal-medium { color: var(--warning); }
   .empty-state { text-align: center; padding: 4rem 2rem; color: var(--text-muted); font-size: 0.875rem; line-height: 1.8; }
+
+  /* Brief modal */
+  .modal-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 100;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+    width: 100%;
+    max-width: 900px;
+    height: 82vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.9rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .modal-title { font-size: 0.875rem; font-weight: 600; flex: 1; }
+  .modal-topic { font-size: 0.75rem; color: var(--text-muted); }
+  .btn-close {
+    background: none; border: none; color: var(--text-muted);
+    font-size: 1.1rem; cursor: pointer; padding: 0.2rem 0.4rem;
+    border-radius: 4px; line-height: 1;
+  }
+  .btn-close:hover { background: var(--border); color: var(--text); }
+  .modal-steps {
+    display: flex; gap: 0.4rem; padding: 0.6rem 1.25rem;
+    border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .modal-output {
+    flex: 1; overflow-y: auto;
+    padding: 1.25rem;
+    font-family: var(--mono); font-size: 0.8rem;
+    line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+  }
+  .modal-footer {
+    padding: 0.75rem 1.25rem;
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 1rem;
+    background: var(--surface);
+  }
+  .modal-footer span { font-size: 0.8rem; color: var(--text-muted); flex: 1; }
 </style>
 </head>
 <body>
@@ -309,7 +364,12 @@
     <div class="sidebar">
       <div class="field">
         <label>YouTube Channels (one per line)</label>
-        <textarea id="channels-input" style="min-height:180px" placeholder="@einzelganger&#10;@hubermanlab&#10;@jordanbpeterson"></textarea>
+        <textarea id="channels-input" style="min-height:180px">@BetterIdeas
+@PracticalPsychologyTips
+@Psych2go
+@theschooloflifetv
+@SadiaPsychology
+@TheInspirePath7</textarea>
       </div>
       <button class="btn btn-primary" id="btn-analyze" onclick="analyzeChannels()">Analyze Channels</button>
       <p style="font-size:0.75rem;color:var(--text-muted);line-height:1.6;margin-top:0.5rem;">
@@ -457,6 +517,31 @@
       <p style="font-size:0.8rem;color:var(--text-muted);">Edit <code style="background:var(--border);padding:0.1rem 0.4rem;border-radius:3px;">channel-profile.md</code> in your editor to set your channel name, audience, and tone. All prompts read this file automatically.</p>
     </div>
 
+  </div>
+</div>
+
+<!-- ======================== CONTENT BRIEF MODAL ======================== -->
+<div class="modal-overlay" id="brief-modal" onclick="closeBriefModal(event)">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Content Brief</div>
+        <div class="modal-topic" id="brief-modal-topic"></div>
+      </div>
+      <button class="btn-close" onclick="closeBriefModal()">✕</button>
+    </div>
+    <div class="modal-steps">
+      <div class="step-chip" data-step="keyword-research">Keywords</div>
+      <div class="step-chip" data-step="serp-patterns">SERP Patterns</div>
+      <div class="step-chip" data-step="content-brief">Brief</div>
+    </div>
+    <div class="modal-output" id="brief-output">
+      <div class="output-placeholder">Generating your pre-production brief…</div>
+    </div>
+    <div class="modal-footer">
+      <span id="brief-footer-msg"></span>
+      <button class="btn-download hidden" id="btn-brief-dl" onclick="downloadBrief()">Download .md</button>
+    </div>
   </div>
 </div>
 
@@ -909,8 +994,9 @@
       </td>
       <td style="padding:0.75rem">
         <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
-          <button class="btn-sm primary" onclick="useInMetadata('${escHtml(t.title || '')}')">Use in Pipeline</button>
-          <button class="btn-sm primary" onclick="clusterFromBacklog('${escHtml(t.title || '')}')">Cluster</button>
+          <button class="btn-sm" style="border-color:#8b5cf6;color:#8b5cf6" onclick="openBriefModal('${escHtml(t.title || '')}')">Brief</button>
+          <button class="btn-sm primary" onclick="useInMetadata('${escHtml(t.title || '')}')">Pipeline</button>
+          <button class="btn-sm" onclick="clusterFromBacklog('${escHtml(t.title || '')}')">Cluster</button>
           <button class="btn-sm danger" onclick="deleteTopic('${t.id}')">Delete</button>
         </div>
       </td>`;
@@ -954,6 +1040,93 @@
 
   function escHtml(s) {
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Content Brief modal
+  // ---------------------------------------------------------------------------
+  let briefOutputFile = null;
+
+  function openBriefModal(title) {
+    briefOutputFile = null;
+    document.getElementById('brief-modal-topic').textContent = title;
+    document.getElementById('brief-output').innerHTML = '<div class="output-placeholder">Generating your pre-production brief…</div>';
+    document.getElementById('brief-footer-msg').textContent = '';
+    document.getElementById('btn-brief-dl').classList.add('hidden');
+
+    // reset modal step chips
+    document.querySelectorAll('#brief-modal .step-chip').forEach(c => c.classList.remove('active','done'));
+
+    document.getElementById('brief-modal').classList.add('open');
+    runBrief(title);
+  }
+
+  function closeBriefModal(e) {
+    if (e && e.target !== document.getElementById('brief-modal')) return;
+    document.getElementById('brief-modal').classList.remove('open');
+    if (currentReader) { currentReader.cancel(); currentReader = null; }
+  }
+
+  async function runBrief(title) {
+    const box = document.getElementById('brief-output');
+    box.innerHTML = '';
+    let lastStep = null;
+
+    const briefStepLabels = {
+      'keyword-research': '── Keyword Research',
+      'serp-patterns':    '── SERP Patterns',
+      'content-brief':    '── Pre-Production Brief',
+    };
+
+    function activateBriefStep(step) {
+      document.querySelectorAll('#brief-modal .step-chip').forEach(c => {
+        if (c.dataset.step === step) {
+          c.classList.add('active');
+        } else if (c.classList.contains('active')) {
+          c.classList.remove('active');
+          c.classList.add('done');
+        }
+      });
+    }
+
+    await consumeSSE(
+      '/generate/content-brief',
+      { topic: title },
+      (step, token) => {
+        activateBriefStep(step);
+        if (step !== lastStep) {
+          const header = document.createElement('div');
+          header.className = 'step-header';
+          header.textContent = briefStepLabels[step] || step;
+          box.appendChild(header);
+          lastStep = step;
+        }
+        const last = box.lastChild;
+        if (last && last.nodeType === Node.TEXT_NODE) {
+          last.textContent += token;
+        } else {
+          box.appendChild(document.createTextNode(token));
+        }
+        box.scrollTop = box.scrollHeight;
+      },
+      (ev) => {
+        document.querySelectorAll('#brief-modal .step-chip').forEach(c => {
+          c.classList.remove('active'); c.classList.add('done');
+        });
+        briefOutputFile = ev.output_file;
+        document.getElementById('brief-footer-msg').textContent = ev.output_file || 'Done';
+        document.getElementById('btn-brief-dl').classList.remove('hidden');
+      },
+      (msg) => {
+        box.appendChild(Object.assign(document.createElement('div'), {
+          style: 'color:var(--error);margin-top:1rem', textContent: `Error: ${msg}`
+        }));
+      }
+    );
+  }
+
+  function downloadBrief() {
+    if (briefOutputFile) window.open(`/outputs/${briefOutputFile}`, '_blank');
   }
 
 </script>
